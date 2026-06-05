@@ -48,7 +48,6 @@
 - `results/video_localisation_metrics_existing_proposals.csv`
 - `results/video_triage_metrics.csv`
 - `results/global_candidate_review_metrics.csv`
-- `figures/*.png`
 - `results/calibration_deciles_history_market_temporal_holdout.csv`
 - `results/permutation_importance_history_market.csv`
 

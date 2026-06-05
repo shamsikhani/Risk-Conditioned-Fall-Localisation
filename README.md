@@ -25,14 +25,8 @@ The model is intended as a triage and prioritisation tool. It is not designed to
 code/
   Public Python implementation of the tabular risk model and aggregate analysis.
 
-paper/mlsa_2026_phase2/
-  Springer LNCS LaTeX source for the MLSA 2026 submission.
-
 results/aggregate/
   Aggregate result tables used for reporting.
-
-figures/
-  Non-identifying figures generated from aggregate outputs.
 
 schema/
   Notes describing the expected private input schema.
@@ -47,9 +41,10 @@ The following are not public and are not included in this repository:
 - protected video annotations;
 - horse-level or rider-level score files;
 - files containing horse names, rider names, race/video IDs, or timestamp queues;
-- private proposal files from the Phase 1 video system.
+- private proposal files from the Phase 1 video system;
+- LaTeX paper source, paper text, bibliography files, or paper figures.
 
-The paper reports aggregate metrics and figures only. The repository is intended to make the modelling workflow, feature definitions, leakage exclusions, aggregate results, and LaTeX source auditable without redistributing protected data.
+The repository is intended to make the modelling workflow, feature definitions, leakage exclusions, and aggregate results auditable without redistributing protected data or manuscript source files.
 
 ## Headline Results
 
@@ -94,16 +89,6 @@ python code/run_phase2.py --runner-data data/private/runner_table.csv --out-dir 
 ```
 
 The private input table is not provided. See `schema/README.md` and `code/README.md` for expected columns.
-
-## Paper
-
-The MLSA 2026 LaTeX source is in:
-
-```text
-paper/mlsa_2026_phase2/main.tex
-```
-
-The submission uses Springer LNCS format. The repository URL is included in the paper's Data Availability and Reproducibility section.
 
 ## Acknowledgements
 
