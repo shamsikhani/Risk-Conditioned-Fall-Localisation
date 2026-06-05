@@ -1,0 +1,23 @@
+{
+  "source_description": "RaceDayData 2012-2025 All Runners, protected row-level table not redistributed",
+  "rows": 429469,
+  "all_source_rows_seen": 429469,
+  "jump_rows": 203618,
+  "all_race_type_rows": 429469,
+  "fall_rows": 10624,
+  "fall_base_rate": 0.024737524710747458,
+  "matched_video_rows": 1212,
+  "unique_races": 37595,
+  "unique_jump_races": 17744,
+  "unique_horses": 49046,
+  "unique_riders": 2483,
+  "excluded_as_leakage_or_ambiguous": [
+    "RaceFalls",
+    "MeetFalls",
+    "RacePUs",
+    "MeetPUs",
+    "SameDayFalls",
+    "FollowingForm",
+    "Falls"
+  ]
+}

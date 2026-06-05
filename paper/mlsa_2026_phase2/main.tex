@@ -1,0 +1,296 @@
+﻿\documentclass[runningheads]{llncs}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{balance}
+
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+
+\newcommand{\ie}{i.e.}
+\newcommand{\eg}{e.g.}
+\newcommand{\fallset}{\{\textit{fell}, \textit{unseated rider}, \textit{brought down}, \textit{slipped up}\}}
+
+\title{Risk-Conditioned Fall Localisation in Broadcast Horse Racing via Historical Race Records}
+\titlerunning{Risk-Conditioned Fall Localisation}
+
+\author{Shams Ur Rahman\inst{1,2} \and Siobhan O'Connor\inst{3} \and Jennifer Pugh\inst{4,5} \and SarahJane Cullen\inst{3} \and Hamza Qadeer\inst{1} \and Tomas Ward\inst{1} \and Ellen Rushe\inst{1}}
+\authorrunning{Rahman et al.}
+
+\institute{School of Computing, Dublin City University, Ireland\\
+\email{\{hamza.qadeer,tomas.ward,ellen.rushe\}@dcu.ie}
+\and Insight SFI Research Centre for Data Analytics, Dublin City University, Ireland\\
+\email{shams.rahman@insight-centre.org}
+\and School of Health and Human Performance, Dublin City University, Ireland\\
+\email{\{siobhan.oconnor,sarahjane.cullen\}@dcu.ie}
+\and Irish Horseracing Regulatory Board, Ireland\\
+\email{jennifer.pugh@ihrb.ie}
+\and University of Limerick, Ireland}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Falls in horse racing are rare, safety-critical events whose video review remains largely manual. Recent computer vision systems can propose candidate fall moments inside a race broadcast, but they treat every race as equally likely to contain an incident. This paper studies the complementary data-mining problem: can long-term historical race records provide a pre-race risk prior that ranks race videos by their likelihood of containing a fall and explains which factors drive that risk? We build a risk-conditioned fall-localisation pipeline by combining 429,469 runner starts from 2012--2025 with a previously annotated set of 100 broadcast race videos containing 63 temporally localised fall events. A histogram gradient-boosted model is trained on pre-race runner, race, market, and history variables, with leakage-prone outcome summaries removed. On a temporal holdout of Hurdle and Chase races, the runner-level model achieves AUROC 0.633 and AUPRC 0.080 against a 4.6\% base rate; the top 10\% of runner-risk scores have 2.20$\times$ the base fall rate. Aggregating runner scores to race level yields AUROC 0.633 and AUPRC 0.499 for identifying races with a fall. When applied to the 100 annotated videos using a pre-2024 model, the top 10 highest-risk races contain 9 annotated fall videos, compared with 5.1 expected at random. Permutation analysis shows that race type, rider experience, obstacle history, festival meetings, field size, course, and rider fall history are the strongest predictors. The resulting system does not replace visual timestamp localisation; instead, it provides an interpretable race-level prior for prioritising videos and contextualising video model outputs in a practical welfare-review workflow.
+
+\keywords{Applied data mining, rare-event prediction, sports analytics, video event localisation, horse racing welfare, interpretable machine learning.}
+\end{abstract}
+
+\section{Introduction}
+
+Horse-racing falls create serious welfare and safety risk for both horse and jockey. Epidemiological work has quantified race-day falls and injuries in Irish racing \cite{reville2026chasing,oconnor2017jockey}, while earlier studies in UK National Hunt and steeplechase racing identified race, horse, rider, and course factors associated with horse falls \cite{pinchbeck2004injuries,pinchbeck2004riskfalls,pinchbeck2004steeplechase,proudman2004grandnational}. These studies establish that fall risk is not uniform across starts or races. At the same time, practical incident analysis still depends heavily on manual review of long broadcast videos. A welfare analyst may need to inspect hundreds of races, most of which contain no fall, before extracting the relevant visual evidence.
+
+Our previous computer-vision phase addressed the within-video problem: given a race broadcast, rank short candidate moments that are likely to contain a fall. That system used frozen VideoMAE features \cite{tong2022videomae} and gradient-boosted clip classifiers, and achieved 84.3\% leave-one-group-out Recall@10 within a 30-second tolerance on 51 annotated fall videos. This paper deliberately studies a different layer of the problem. Instead of asking only \emph{where} a fall occurs inside a video, we ask whether historical race records can estimate \emph{which race videos} are most likely to contain a fall before video review begins.
+
+This distinction matters for applied data mining. A purely visual model can localise candidate timestamps once a video has been selected, but it cannot explain whether a race had high prior risk because of race type, course, field size, rider history, market information, or accumulated horse experience. Conversely, a tabular risk model can estimate race-level risk before video processing, but cannot see the actual fall moment. The natural deployment setting is therefore not replacement, but conditioning: historical records provide an interpretable race prior; the video model provides temporal evidence; a human reviewer inspects the most relevant race videos and candidate moments.
+
+We make four contributions:
+\begin{itemize}
+    \item We formulate \emph{risk-conditioned fall localisation}: an applied pipeline that links historical runner-level race records to broadcast-video incident review.
+    \item We construct a leakage-controlled fall-risk model from 429,469 runner starts spanning 2012--2025, and evaluate it with temporal and race-group splits.
+    \item We join the historical risk model to 100 annotated broadcast videos and show that pre-race risk provides meaningful race-level triage: the top 10\% of video races by risk contain 90\% fall videos versus a 51\% base rate.
+    \item We provide an interpretability analysis identifying the strongest predictive factors, and clearly separate the role of tabular risk from visual timestamp localisation.
+\end{itemize}
+
+The raw race videos and row-level tabular records are governed by data-sharing restrictions and are not redistributed. Reproducibility is supported through release of code, cleaning rules, feature schemas, model configuration, aggregate result tables, and figure-generation scripts that do not expose protected records.
+
+\section{Related Work}
+
+\subsection{Horse-racing safety and fall risk}
+
+Racehorse safety research has long used observational data to identify risk factors for injury and falls. Pinchbeck et al. studied UK National Hunt injuries and racing practices \cite{pinchbeck2004injuries}, prospective risk factors for horse falls in hurdle and steeplechase racing \cite{pinchbeck2004riskfalls}, and steeplechase-specific fall risk \cite{pinchbeck2004steeplechase}. Proudman et al. examined fall risk in the Grand National \cite{proudman2004grandnational}. More recent work has focused on Irish jockey injuries and falls \cite{oconnor2017jockey,reville2026chasing}, Irish point-to-point fall risk \cite{smith2020pointtopoint}, and broader racehorse injury risk factors \cite{hitchens2019metaanalysis}. These studies motivate the variables used in our model: race type, course, field size, obstacle exposure, rider history, prior grief events, and race context. Our contribution differs in objective: we do not estimate epidemiological effect sizes; we build a predictive pre-race prior and connect it to broadcast-video review.
+
+\subsection{Sports video understanding}
+
+Computer vision for sport has expanded from tracking and reconstruction to event recognition, action spotting, and tactical analysis \cite{thomas2017sportsvision}. Broadcast soccer has driven much of the progress because large benchmarks such as SoccerNet \cite{giancola2018soccernet} and SoccerNet-v2 \cite{deliege2021soccernetv2} provide dense annotations for common events. Action-spotting methods use context-aware losses \cite{cioppa2020context}, dense temporal anchors \cite{soares2022dense}, and weakly supervised temporal localisation \cite{paul2018wtalc,narayan2019_3cnet,lee2020background}. These settings differ from horse-racing falls: events are rarer, positive labels are fewer, the target may occupy a very small region of a wide broadcast frame, and false positives arise from camera cuts, replays, finish-line changes, and riderless horses.
+
+Video anomaly detection and fall detection provide adjacent literatures. Surveillance anomaly detection learns from weak labels over long videos \cite{sultani2018anomaly}, while vision-based fall-detection surveys focus mostly on human falls in indoor or fixed-camera environments \cite{mubashir2013fall,gutierrez2021visionfall}. Broadcast horse racing violates many assumptions of these domains: cameras move, production edits are frequent, and the visual footprint of a fall can be small. Modern video transformers and masked pretraining \cite{vaswani2017attention,dosovitskiy2021vit,arnab2021vivit,bertasius2021timesformer,he2022mae,tong2022videomae,kay2017kinetics} provide useful generic features, but our Phase 1 findings showed that generic embeddings alone do not encode equestrian incident semantics strongly enough to solve the whole problem.
+
+\subsection{Rare-event data mining and interpretability}
+
+Fall prediction is an imbalanced binary problem: most runner starts do not end in a fall. AUROC can be optimistic under class imbalance, so precision-recall analysis and lift in the highest-risk tail are important \cite{davis2006prroc,saito2015pr}. Class imbalance has motivated sampling and weighting approaches such as SMOTE \cite{chawla2002smote}; here we use class-weighted gradient boosting rather than synthetic oversampling because the structured racing records contain mixed numeric and categorical variables with a temporal split. Gradient boosting \cite{friedman2001gbm,ke2017lightgbm} is a strong tabular baseline and is implemented in scikit-learn \cite{pedregosa2011sklearn}. For interpretability, we use permutation importance, which estimates the reduction in predictive performance when a feature is randomly permuted \cite{fisher2019modelreliance}; this complements post-hoc explanation methods such as SHAP \cite{lundberg2017shap}. The human-in-the-loop video annotation workflow is related to active learning \cite{settles2009active,ren2021active}, but the present paper focuses on the historical risk layer.
+
+\section{Data and Problem Formulation}
+
+\subsection{Historical race records}
+
+The historical table contains 429,469 runner starts from 2012--2025, covering 37,595 races, 49,046 horses, and 2,483 riders. The primary population-risk analysis uses Hurdle and Chase races because falls are most directly tied to jumping exposure. This subset contains 203,618 runner starts, 17,744 races, and 10,172 fall-type outcomes. For the matched-video experiment, we train on all race types before 2024 so that every video race can be scored using the same procedure.
+
+The target is derived from the official finishing/outcome field. We define a fall-type outcome as any runner whose outcome is in \fallset. Other adverse or non-completion outcomes, such as pulled up, refused, carried out, or ran out, are not counted as positive falls in the main target. Across all race types, the fall-type target appears in 10,624 of 429,469 starts, a 2.47\% base rate; in the Hurdle/Chase subset, the base rate is approximately 5.0\%.
+
+\begin{table}[t]
+\centering
+\caption{Data used in the risk-conditioned localisation study. Raw protected records are not redistributed.}
+\label{tab:data}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrr}
+\toprule
+\textbf{Component} & \textbf{Unit} & \textbf{Count} \\
+\midrule
+Historical records, all race types & runner starts & 429,469 \\
+Historical races, all race types & races & 37,595 \\
+Historical fall-type outcomes & runner starts & 10,624 \\
+Hurdle/Chase subset & runner starts & 203,618 \\
+Hurdle/Chase races & races & 17,744 \\
+Matched Phase 1 videos & race videos & 100 \\
+Matched video runners & runner starts & 1,212 \\
+Annotated fall videos & videos & 51 \\
+Annotated fall events & events & 63 \\
+Video clips from Phase 1 & 3-second clips & 93,286 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Broadcast video annotations}
+
+The video set contains 100 broadcast race videos annotated in Phase 1. The video system segments each race into overlapping 3-second clips with 1-second stride, extracts frozen VideoMAE-Base features, applies temporal non-maximum suppression adapted from object detection \cite{girshick2014rcnn}, and returns ranked candidate fall moments. In unbiased Phase 1 evaluation, this visual localiser achieved 84.3\% Recall@10 within 30 seconds under leave-one-group-out validation on 51 fall videos, with 80.0\% $\pm$ 14.1\% on five held-out splits. In this paper we treat that model as a fixed proposal generator. The new question is whether historical race risk can condition which videos and proposals should be inspected first.
+
+\subsection{Tasks}
+
+We evaluate three linked tasks:
+\begin{enumerate}
+    \item \textbf{Runner risk:} predict whether a runner start ends in a fall-type outcome.
+    \item \textbf{Race/video risk:} aggregate runner risks to a race-level score and predict whether the race contains at least one fall.
+    \item \textbf{Risk-conditioned review:} combine the race-level prior with existing video proposal scores to simulate video triage and global candidate review.
+\end{enumerate}
+
+\section{Method}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    node distance=0.48cm,
+    block/.style={rectangle, rounded corners=2pt, draw=black!65, fill=gray!7, align=center, minimum width=0.92\columnwidth, minimum height=0.55cm, font=\footnotesize},
+    arrow/.style={-{Latex[length=2mm]}, thick}
+]
+\node[block] (hist) {Historical runner records\\2012--2025 race, runner, rider, market, history};
+\node[block, below=of hist] (risk) {Leakage-controlled gradient-boosted fall-risk model};
+\node[block, below=of risk] (agg) {Runner-to-race aggregation\\max, top-3 mean, mean, noisy-or};
+\node[block, below=of agg] (video) {Phase 1 video proposal model\\VideoMAE clips + temporal NMS};
+\node[block, below=of video] (review) {Human review queue\\ranked videos and candidate timestamps};
+\draw[arrow] (hist) -- (risk);
+\draw[arrow] (risk) -- (agg);
+\draw[arrow] (agg) -- (video);
+\draw[arrow] (video) -- (review);
+\end{tikzpicture}
+\caption{Risk-conditioned localisation workflow. The historical model supplies a pre-race prior; the fixed video model supplies candidate timestamps.}
+\label{fig:workflow}
+\end{figure}
+
+\subsection{Leakage control and features}
+
+We remove variables that directly summarise the target race outcome or same-day incident totals: \texttt{RaceFalls}, \texttt{MeetFalls}, \texttt{RacePUs}, \texttt{MeetPUs}, \texttt{SameDayFalls}, \texttt{FollowingForm}, and a final \texttt{Falls} field. The remaining features are available before or at race declaration time. Numeric features include race distance, fence count, field size, maximum runners, race value, horse age, days since previous run, track-obstacle runs, point-to-point runs, prior grief counts, rider age, rider weight allowance, rides that day, rides in the previous week, career rides, rider falls, and weight variables. Categorical features include course, race type, going, horse sex, jockey type, handicap-rating qualification, festival meeting, pattern, starter variables, and track indicators. We also parse previous-form strings into counts of fall, unseat, pull-up, refusal, zero, length, and mean finishing digit.
+
+\subsection{Runner-level model}
+
+For runner start $i$, let $x_i$ denote pre-race features and $y_i \in \{0,1\}$ indicate a fall-type outcome. We train a histogram gradient-boosted classifier
+\begin{equation}
+    \hat{p}_i = f_\theta(x_i) \approx P(y_i=1 \mid x_i).
+\end{equation}
+Operationally, the model assigns each runner a risk score before the race. A larger $\hat{p}_i$ means that, given the runner, rider, race, market, and history variables, this start looks more similar to historical starts that ended in a fall-type outcome. The score is not a deterministic statement that a runner will fall; it is a ranking signal for rare-event triage.
+Numeric variables are median-imputed; categorical variables are imputed with a missing category and ordinal-encoded with an explicit unknown value for unseen categories. The classifier uses 160 boosting iterations, learning rate 0.06, 31 leaf nodes, $L_2$ regularisation 0.1, and balanced class weights. Three feature sets are evaluated: context-only, history without market, and history with market. The history-with-market model is used for the main results.
+
+\subsection{Race-level aggregation}
+
+For race $r$ with runners $i \in r$, we aggregate runner probabilities into race scores:
+\begin{align}
+    s_{\max}(r) &= \max_{i \in r} \hat{p}_i,\\
+    s_{\text{top3}}(r) &= \frac{1}{\min(3, |r|)} \sum_{i \in \mathrm{top3}(r)} \hat{p}_i,\\
+    s_{\text{mean}}(r) &= \frac{1}{|r|} \sum_{i \in r} \hat{p}_i,\\
+    s_{\text{noisy-or}}(r) &= 1 - \prod_{i \in r} (1-\hat{p}_i).
+\end{align}
+These four equations convert runner-level scores into one score per race video. The maximum score asks whether there is at least one notably high-risk runner. The top-three mean smooths that idea by looking at the strongest few risk signals. The mean asks whether the whole field is generally risky. The noisy-or score estimates the chance that at least one runner falls if individual runner risks were independent. The primary matched-video analysis uses $s_{\max}$ because a single high-risk runner can make the whole race relevant for incident review. We report alternative aggregations in the experiment outputs.
+
+\subsection{Risk-conditioned video scoring}
+
+Each video $v$ is matched to a race by date, course, and scheduled time. Let $s(v)$ be the race-level risk score and $q_{vj}$ the fixed video model score for candidate timestamp $j$ in video $v$. We evaluate three review policies: risk-only video ranking by $s(v)$; video-only ranking by the Phase 1 video-level score; and a combined multiplicative score $s(v)q_{vj}$ for candidate-level prioritisation. Multiplication has a simple interpretation: a candidate timestamp ranks highly only when the race looks risky from historical data and the clip looks visually suspicious. The combination is intentionally simple: the goal is to test whether a transparent race prior is useful, not to train a new multimodal transformer.
+
+\subsection{Evaluation}
+
+For historical runner-risk evaluation, we use a temporal split: train on 2012--2022 and test on 2023--2025. We report AUROC, AUPRC, Brier score, recall at fixed false-positive rates, and top-tail lift. AUPRC and lift are emphasised because the task is imbalanced \cite{davis2006prroc,saito2015pr}. We also run race-grouped five-fold cross-validation to check sensitivity to race grouping.
+
+For the matched-video study, we train on all pre-2024 runner starts and score only the 2024 races corresponding to the 100 videos. This avoids training on the same year as the annotated videos. We then evaluate whether race-level risk ranks annotated fall videos above non-fall videos. Finally, we simulate review budgets: reviewing the top $N$ videos with 10 candidate windows per video, and reviewing a global queue of the top $K$ candidate windows across all videos.
+
+\section{Results}
+
+\subsection{Historical risk prediction}
+
+Table~\ref{tab:mainmetrics} summarises the main predictive results. On the Hurdle/Chase temporal holdout, the history-with-market runner model achieves AUROC 0.633 and AUPRC 0.080 against a 4.6\% base rate. The top 10\% of runner starts by predicted risk have a 10.2\% observed fall rate, corresponding to 2.20$\times$ lift. This is not an oracle-level classifier, but it is a meaningful pre-race prior for a rare event.
+
+At race level, using maximum runner risk gives AUROC 0.633 and AUPRC 0.499 against a race-level fall base rate of 35.7\%. The top 10\% of races by $s_{\max}$ have a 60.6\% observed race-fall rate, compared with 35.7\% overall. The decile plot in Fig.~\ref{fig:deciles} gives the practical reading: as the pre-race score increases, the observed fall rate rises sharply. Noisy-or aggregation is strongest on the historical race-level temporal holdout (AUROC 0.675, AUPRC 0.547), but it is less stable in the 100-video matched set because it is sensitive to field size and probability calibration. We therefore use $s_{\max}$ as the most interpretable cross-setting prior.
+
+\begin{table}[t]
+\centering
+\caption{Main risk-model results. Top-tail rate is the observed positive rate in the highest-risk 10\% of instances.}
+\label{tab:mainmetrics}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+\textbf{Setting} & \textbf{Unit} & \textbf{N} & \textbf{Base} & \textbf{AUROC} & \textbf{AUPRC} & \textbf{Top 10\%} \\
+\midrule
+Temporal holdout & runner & 45,963 & 0.046 & 0.633 & 0.080 & 0.102 \\
+Temporal holdout & race & 4,062 & 0.357 & 0.633 & 0.499 & 0.606 \\
+Matched videos & video race & 100 & 0.510 & 0.624 & 0.677 & 0.900 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/calibration_deciles_history_market.png}
+\caption{Observed fall rate by model-risk decile on the temporal holdout. The highest-risk decile has substantially higher observed fall frequency than the low-risk deciles.}
+\label{fig:deciles}
+\end{figure}
+
+\subsection{Risk transfers to the 100 video races}
+
+All 100 annotated videos are matched to historical race records. Using a model trained on pre-2024 data, the race-level risk score ranks fall videos above non-fall videos with AUROC 0.624 and AUPRC 0.677. The top five highest-risk video races are all annotated fall videos; the top ten contain nine annotated fall videos. Since the base rate in the annotated video set is 51\%, this corresponds to 1.76$\times$ lift at the top 10\%.
+
+This result is important because the video labels were produced independently from the historical model. The model does not observe broadcast frames, fall timestamps, or Phase 1 video proposals. It only receives pre-race structured information. Its success in enriching fall videos near the top of the ranking indicates that historical race context carries signal that is relevant to video-review workload.
+
+\subsection{The model is not an individual-faller oracle}
+
+We also evaluate whether the actual faller in a fall race is one of the highest-risk runners. This is harder than race-level triage. Among 59 matched races with a RaceDay fall-type outcome, the faller is ranked first in 20.3\% of races, in the top three in 32.2\%, and in the top five in 61.0\%. The random top-three expectation is 30.7\%, while the random top-five expectation is 49.6\%. The model therefore provides some individual-runner signal, especially by top five, but the strongest and safest claim is race-level prioritisation rather than exact faller prediction.
+
+\subsection{Risk-conditioned review with video proposals}
+
+Table~\ref{tab:triage} compares review policies using the existing Phase 1 proposal files. Reviewing the top 20 videos and 10 candidates per video, video-only ranking recalls 19 of 51 fall videos, risk-only recalls 14, and the simple multiplicative risk $\times$ video policy recalls 18. At larger budgets, video-only remains strongest, with risk-conditioned ranking close but not dominant. A global queue of the top 100 candidate windows across all videos recalls 49 of 51 fall videos for the video-only score and 45 of 51 for $s_{\max} \times q_{vj}$.
+
+These results clarify the practical role of the risk model. The risk prior does not improve every timestamp-ranking metric over a tuned visual proposal model. Instead, it adds a race-level prior that can be used before video processing, for queue ordering, for safety-context reporting, and for explaining why a race is high priority. The video model remains the timestamping engine.
+
+\begin{table}[t]
+\centering
+\caption{Review simulations on the 100 annotated videos. Each video-level policy reviews 10 candidate windows per selected video; global candidate review ranks individual windows across all videos.}
+\label{tab:triage}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Policy} & \textbf{Budget} & \textbf{Hit videos} & \textbf{Recall} \\
+\midrule
+Risk only & 20 videos & 14 / 51 & 0.275 \\
+Video only & 20 videos & 19 / 51 & 0.373 \\
+Risk $\times$ video & 20 videos & 18 / 51 & 0.353 \\
+\midrule
+Video candidate score & 100 windows & 49 / 51 & 0.961 \\
+Risk max $\times$ candidate & 100 windows & 45 / 51 & 0.882 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Interpretability}
+
+Permutation importance on the Hurdle/Chase temporal holdout identifies race type as the strongest predictor, followed by rider career rides, track-obstacle runs, festival-meeting status, point-to-point runs, field size, course, maximum runners, day rides, and rider fall history. These variables align with established racing-safety knowledge: obstacle exposure, race context, course, and rider experience are all plausible contributors to fall risk.
+
+The interpretability finding is not merely descriptive. It supports a deployable workflow in which a high-risk race can be accompanied by a concise explanation such as: high-risk race type, large field, course-specific history, limited or unusual track-obstacle experience, and rider workload/fall history. Such explanations are valuable for welfare review because they make the queue auditable rather than a black-box video ranking.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/permutation_importance_history_market.png}
+\caption{Permutation importance measured as AUPRC decrease on the temporal holdout. Error bars show standard deviation over repeats.}
+\label{fig:importance}
+\end{figure}
+
+\section{Discussion}
+
+\subsection{What the result means}
+
+The main finding is simple: historical structured records contain enough signal to rank race videos by fall likelihood before visual review. The matched-video result is particularly useful for paper framing because it connects two independent data sources. A pre-2024 tabular model, trained without access to video frames, places 9 of 10 annotated fall videos in the top 10 video races by risk. This validates the central premise of risk-conditioned localisation.
+
+This result has a clear boundary. The risk prior is not better than the visual model at timestamp localisation, and exact faller prediction is modest. This is expected: falls are rare, partly stochastic, and affected by within-race dynamics that are not present in pre-race records. The contribution is therefore a practical, interpretable data-mining layer that makes a video-review system more context aware.
+
+\subsection{Why a transparent two-stage design?}
+
+A fully multimodal transformer that jointly consumes tabular context and video clips is a natural future direction. However, it would require substantially more labelled video data to avoid overfitting and to evaluate temporal generalisation properly. The current approach is deliberately transparent: train the historical risk model on hundreds of thousands of runner starts, keep the existing video model fixed, and test whether an interpretable prior improves video triage and explanation. This matches the applied setting, where the goal is auditable prioritisation rather than an opaque end-to-end score.
+
+\subsection{Limitations}
+
+First, raw videos and row-level historical records cannot be released, which limits independent reproduction on the exact data. We mitigate this by documenting feature construction, leakage exclusions, splits, model configuration, aggregate results, and figure-generation scripts. Second, the video set contains 100 races and 51 annotated fall videos; it is sufficient for a proof-of-concept join but not for definitive deployment thresholds. Third, race-day falls depend on in-race interactions, positioning, and obstacle approach quality that are unavailable in pre-race tabular records. Fourth, the simple multiplication of risk and visual scores does not outperform video-only ranking once a strong video proposal model is available. Future work should use calibrated late fusion or learning-to-rank with more annotated seasons.
+
+\section{Data Availability and Reproducibility}
+
+This study uses protected race videos and proprietary row-level RaceDayData records that cannot be redistributed. To support methodological transparency, the reproducibility materials include: (i) code for data cleaning, leakage exclusion, model training, matching, aggregation, and evaluation; (ii) feature schemas and target definitions; (iii) configuration files with split years and hyperparameters; (iv) aggregate result tables and plots; and (v) synthetic schema-compatible examples for testing the pipeline. These materials allow the modelling and evaluation workflow to be audited without exposing protected video or runner-level records.
+The public repository is available at \url{https://github.com/shamsikhani/Risk-Conditioned-Fall-Localisation}.
+
+\section{Conclusion}
+
+We introduced risk-conditioned fall localisation for broadcast horse racing. A historical pre-race model trained on 2012--2025 runner records provides a meaningful prior for identifying races and videos likely to contain falls, while a fixed Phase 1 video model supplies candidate timestamps. The risk model achieves useful temporal-holdout lift, transfers to the 100 annotated videos, and yields interpretable predictors grounded in racing context. The strongest practical conclusion is not that tabular data can see the fall moment, but that it can make video review more targeted, explainable, and operationally aligned with racing-welfare analysis.
+
+\section*{Funding Declaration}
+
+This publication has emanated from research conducted with the financial support of Science Foundation Ireland under Grant number [12/RC/2289\_P2]. For the purpose of Open Access, the author has applied a CC BY public copyright licence to any Author Accepted Manuscript version arising from this submission.
+
+\section*{Acknowledgements}
+
+We thank the Irish Horseracing Regulatory Board (IHRB) for providing access to the race video archive and grief event metadata.
+
+\balance
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}

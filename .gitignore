@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Local/private data
+data/private/
+*.xlsx
+*.xls
+*.xlsm
+*.parquet
+*.feather
+
+# Raw/protected media
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.wmv
+
+# Generated outputs that may contain row-level scores
+outputs/
+code/outputs/
+*_runner_risk_scores.csv
+matched_runner_risk_scores.csv
+matched_video_risk_scores.csv
+matched_video_risk_scores_with_annotations.csv
+global_candidate_scores.csv
+video_level_combined_scores.csv
+faller_rank_examples.csv
+faller_within_race_rank_detail.csv
+
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
